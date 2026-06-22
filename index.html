@@ -191,14 +191,14 @@
         // ==========================================
         // 【重要】ここにあなたのSupabase情報を貼り付けてください
         // ==========================================
-        const SUPABASE_URL = "https://あなたのプロジェクトID.supabase.co"; 
-        const SUPABASE_ANON_KEY = "あなたの非常に長いanon_key";
+        const SUPABASE_URL = "https://mphamjgnisxfeicstats.supabase.co"; 
+        const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1waGFtamduaXN4ZmVpY3N0YXRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxMDE1MjIsImV4cCI6MjA5NzY3NzUyMn0.EbUvL00cohKUAkjevG3gyLVz1S9jKzJwsdB5Kr7JbR0";
 
         // Supabaseクライアントの初期化
         const supabase = _supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
         const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-        let categories = ["すべて", "オリジナル", "ファンタジー", "日常"];
+        let categories = ["すべて", "オリジナル", "BL", "日常"];
         let dbBooks = [];       // クラウドから取得した本
         let savedBooks = [];    // 手元にローカル保存した本（ずっと残る用）
         let currentBook = null;
