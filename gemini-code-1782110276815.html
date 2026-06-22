@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NKcomics</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --primary-color: #4a90e2;
+            --bg-color: #f5f5f7;
+            --card-bg: #ffffff;
+            --text-color: #333333;
+            --accent-color: #e74c3c;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 0; color: var(--text-color);
+        }
+
+        header {
+            background-color: #1a1a1a; color: white; padding: 15px 20px;
+            display: flex; justify-content: space-between; align-items: center;
+            position: sticky; top: 0; z-index: 100;
+        }
+
+        header h1 { margin: 0; font-size: 24px; letter-spacing: 1px; cursor: pointer; }
+
+        .nav-buttons button {
+            background: transparent; border: 2px solid white; color: white;
+            padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;
+        }
+
+        .nav-buttons button:hover { background: white; color: #1a1a1a; }
+        .container { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        .view-section { display: none; }
+        .view-section.active { display: block; }
+
+        /* 通知トースト */
+        #notification-toast {
+            position: fixed; top: -100px; left: 50%; transform: translateX(-50%);
+            background-color: #2ecc71; color: white; padding: 15px 30px;
+            border-radius: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            z-index: 1000; transition: top 0.5s ease; font-weight: bold;
+        }
+
+        /* カテゴリバー */
+        .category-bar { display: flex; gap: 10px; margin-bottom: 20px; overflow-x: auto; padding-bottom: 5px; }
+        .cat-btn { background: white; border: 1px solid #ccc; padding: 8px 16px; border-radius: 20px; cursor: pointer; white-space: nowrap; }
+        .cat-btn.active { background: var(--primary-color); color: white; border-color: var(--primary-color); }
+
+        h2.shelf-title { color: #555; border-left: 5px solid var(--primary-color); padding-left: 10px; margin-top: 30px; }
+
+        /* 本棚UI */
+        .bookshelf {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 25px; background: #e0d0b8; padding: 30px; border-radius: 8px;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.2); margin-bottom: 20px;
+        }
+
+        .book-card { background: var(--card-bg); border-radius: 4px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.2s; position: relative; }
+        .book-card:hover { transform: translateY(-5px); }
+        .book-cover { width: 100%; height: 210px; object-fit: cover; background: #ddd; }
+        .book-info { padding: 10px; font-size: 13px; }
+        .book-title { font-weight: bold; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .book-author { color: #666; font-size: 11px; }
+        
+        .time-badge { background: var(--accent-color); color: white; font-size: 10px; padding: 2px 6px; border-radius: 3px; position: absolute; top: 5px; right: 5px; font-weight: bold; }
+        .saved-badge { background: #2ecc71; color: white; font-size: 10px; padding: 2px 6px; border-radius: 3px; position: absolute; top: 5px; right: 5px; font-weight: bold; }
+
+        /* 詳細画面 (Kindle風) */
+        .detail-container { display: grid; grid-template-columns: 300px 1fr; gap: 40px; background: white; padding: 30px; border-radius: 8px; }
+        @media(max-width: 768px) { .detail-container { grid-template-columns: 1fr; } }
+        .detail-cover { width: 100%; border-radius: 4px; box-shadow: 0 5px 15px rgba(0,0,0,0.2); }
+        .detail-meta p { margin: 8px 0; font-size: 16px; }
+        
+        .action-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+        .read-btn { background: #f0c14b; border: 1px solid #a88734; color: #111; padding: 12px 24px; font-size: 18px; font-weight: bold; border-radius: 3px; cursor: pointer; width: 100%; }
+        .read-btn:hover { background: #ddb347; }
+        .save-btn { background: #2ecc71; border: 1px solid #27ae60; color: white; padding: 12px 24px; font-size: 16px; font-weight: bold; border-radius: 3px; cursor: pointer; width: 100%; }
+        .save-btn:hover { background: #27ae60; }
+        .save-btn:disabled { background: #bdc3c7; border-color: #bdc3c7; cursor: not-allowed; }
+
+        .timer-text { font-weight: bold; font-size: 14px; margin-top: 10px; }
+
+        .review-section { margin-top: 40px; border-top: 1px solid #ddd; padding-top: 20px; }
+        .review-form textarea { width: 100%; height: 80px; margin: 10px 0; padding: 10px; box-sizing: border-box; }
+        .review-list { margin-top: 20px; }
+        .review-item { background: #f9f9f9; padding: 12px; border-radius: 4px; margin-bottom: 10px; border-left: 4px solid var(--primary-color); }
+
+        /* ビュアー */
+        .loading-screen { position: fixed; top:0; left:0; width:100vw; height:100vh; background: rgba(0,0,0,0.9); color: white; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 2000; display: none; }
+        .spinner { border: 4px solid rgba(255,255,255,0.3); width: 50px; height: 50px; border-radius: 50%; border-left-color: white; animation: spin 1s linear infinite; margin-bottom: 20px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .viewer-screen { position: fixed; top:0; left:0; width:100vw; height:100vh; background: #111; z-index: 1500; display: none; flex-direction: column; }
+        .viewer-header { background: rgba(0,0,0,0.8); color: white; padding: 15px; display: flex; justify-content: space-between; }
+        .viewer-main { flex: 1; display: flex; justify-content: center; align-items: center; position: relative; overflow: hidden; }
+        .viewer-img { max-width: 100%; max-height: 85vh; object-fit: contain; }
+        .viewer-nav { position: absolute; top:0; bottom:0; width: 30%; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.2); font-size: 40px; cursor: pointer; user-select: none; }
+        .viewer-nav:hover { color: rgba(255,255,255,0.8); background: rgba(255,255,255,0.05); }
+        .viewer-prev { left: 0; } .viewer-next { right: 0; }
+        .viewer-footer { background: rgba(0,0,0,0.8); color: white; padding: 10px; text-align: center; }
+
+        /* 投稿 */
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; box-sizing: border-box; }
+        .step-section { display: none; background: white; padding: 30px; border-radius: 8px; }
+        .step-section.active { display: block; }
+        .btn-next, .btn-submit { background: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        .btn-submit:disabled { background: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+    <div id="notification-toast">新着の本が投稿されました！</div>
+
+    <header>
+        <h1 onclick="showView('home')">NKcomics</h1>
+        <div class="nav-buttons">
+            <button onclick="showView('home')">ホーム（本棚）</button>
+            <button onclick="showView('creator')" style="border-color:#ecc94b; color:#ecc94b;">妹側（投稿）</button>
+        </div>
+    </header>
+
+    <div class="container">
+        <section id="view-home" class="view-section active">
+            <div class="category-bar" id="category-bar"></div>
+            
+            <h2 class="shelf-title">⏱ 新着・今週の本（1週間で自動消滅）</h2>
+            <div class="bookshelf" id="bookshelf-timeline"></div>
+
+            <h2 class="shelf-title">💾 保存済みの本（ずっと見られる！）</h2>
+            <div class="bookshelf" id="bookshelf-saved"></div>
+        </section>
+
+        <section id="view-detail" class="view-section">
+            <button onclick="showView('home')" style="margin-bottom: 20px; padding: 8px 15px; cursor:pointer;">⬅ 本棚に戻る</button>
+            <div class="detail-container" id="detail-container"></div>
+        </section>
+
+        <section id="view-creator" class="view-section">
+            <h2>妹側の投稿画面</h2>
+            <div style="background: #e2e8f0; padding: 15px; border-radius: 6px; margin-bottom: 20px;">
+                <label style="font-weight: bold;">📁 新しいカテゴリを追加：</label>
+                <input type="text" id="new-cat-input" placeholder="例：4コマ" style="padding: 6px; width: 200px;">
+                <button onclick="addNewCategory()" style="padding: 6px 12px; cursor:pointer;">追加</button>
+            </div>
+
+            <div id="step-1" class="step-section active">
+                <h3>ステップ 1: 本の情報を入力</h3>
+                <div class="form-group"><label>表紙画像</label><input type="file" id="book-cover-input" accept="image/*"></div>
+                <div class="form-group"><label>本の名前</label><input type="text" id="book-title-input"></div>
+                <div class="form-group"><label>名前</label><input type="text" id="book-name-input" value="なつき" disabled></div>
+                <div class="form-group"><label>作者</label><input type="text" id="book-author-input" placeholder="作者名"></div>
+                <div class="form-group"><label>カテゴリ</label><select id="book-category-select"></select></div>
+                <button class="btn-next" onclick="goToStep(2)">次へ (中身の投稿) ➔</button>
+            </div>
+
+            <div id="step-2" class="step-section">
+                <h3>ステップ 2: 中身を投稿</h3>
+                <div class="form-group"><label>本文画像（複数選択可）</label><input type="file" id="book-pages-input" accept="image/*" multiple></div>
+                <button onclick="goToStep(1)" style="margin-right: 10px; padding: 10px;">戻る</button>
+                <button class="btn-submit" id="submit-btn" onclick="submitBook()">✨ 完成（見る人側に通知）</button>
+            </div>
+        </section>
+    </div>
+
+    <div id="loading-screen" class="loading-screen">
+        <div class="spinner"></div>
+        <h2>ビュアー読み込み中...</h2>
+    </div>
+
+    <div id="viewer-screen" class="viewer-screen">
+        <div class="viewer-header">
+            <span id="viewer-title" style="font-weight: bold;"></span>
+            <button onclick="closeViewer()" style="background:red; color:white; border:none; padding:5px 15px; cursor:pointer; font-weight:bold;">× 閉じる</button>
+        </div>
+        <div class="viewer-main">
+            <div class="viewer-nav viewer-prev" onclick="prevPage()">◀ 戻る</div>
+            <img id="viewer-img" class="viewer-img" src="">
+            <div class="viewer-nav viewer-next" onclick="nextPage()">進む ▶</div>
+        </div>
+        <div class="viewer-footer"><span id="viewer-page-num">1 / 1</span> ページ</div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 【重要】ここにあなたのSupabase情報を貼り付けてください
+        // ==========================================
+        const SUPABASE_URL = "https://あなたのプロジェクトID.supabase.co"; 
+        const SUPABASE_ANON_KEY = "あなたの非常に長いanon_key";
+
+        // Supabaseクライアントの初期化
+        const supabase = _supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+        let categories = ["すべて", "オリジナル", "ファンタジー", "日常"];
+        let dbBooks = [];       // クラウドから取得した本
+        let savedBooks = [];    // 手元にローカル保存した本（ずっと残る用）
+        let currentBook = null;
+        let currentViewerPage = 0;
+        let selectedCategory = "すべて";
+
+        // 初回起動時のデータ読み込み
+        if(localStorage.getItem('nk_categories')) categories = JSON.parse(localStorage.getItem('nk_categories'));
+        if(localStorage.getItem('nk_saved')) savedBooks = JSON.parse(localStorage.getItem('nk_saved'));
+
+        async function initApp() {
+            await fetchBooksFromSupabase();
+            renderCategoryBar();
+            renderBookshelf();
+            
+            // クラウド上のリアルタイム通知を監視 (新しい本が追加されたとき)
+            supabase
+              .channel('schema-db-changes')
+              .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'books' }, payload => {
+                  triggerNotification();
+                  fetchBooksFromSupabase();
+              })
+              .subscribe();
+        }
+
+        // Supabaseからデータを読み込む (新着が一番上になるよう created_at を降順ソート)
+        async function fetchBooksFromSupabase() {
+            const { data, error } = await supabase
+                .from('books')
+                .select('*')
+                .order('created_at', { ascending: false });
+            
+            if (error) {
+                console.error("データ取得エラー:", error);
+            } else {
+                // 1週間以内データと、それ以降データをここでフィルタ。
+                // ただしアプリ側で正確にタイムアウト処理をするためそのまま保持
+                dbBooks = data || [];
+                renderBookshelf();
+            }
+        }
+
+        function showView(viewId) {
+            document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+            document.getElementById(`view-${viewId}`).classList.add('active');
+            if(viewId === 'home') {
+                fetchBooksFromSupabase();
+            }
+            if(viewId === 'creator') updateCategorySelect();
+        }
+
+        function renderCategoryBar() {
+            const bar = document.getElementById('category-bar');
+            bar.innerHTML = '';
+            categories.forEach(cat => {
+                const activeClass = cat === selectedCategory ? 'active' : '';
+                bar.innerHTML += `<button class="cat-btn ${activeClass}" id="cat-btn-${cat}" onclick="filterCategory('${cat}')">${cat}</button>`;
+            });
+        }
+
+        function filterCategory(cat) {
+            selectedCategory = cat;
+            document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`cat-btn-${cat}`).classList.add('active');
+            renderBookshelf();
+        }
+
+        function addNewCategory() {
+            const input = document.getElementById('new-cat-input');
+            const newCat = input.value.trim();
+            if(newCat && !categories.includes(newCat)){
+                categories.push(newCat);
+                localStorage.setItem('nk_categories', JSON.stringify(categories));
+                input.value = '';
+                updateCategorySelect();
+                renderCategoryBar();
+                alert(`カテゴリ「${newCat}」を追加しました！`);
+            }
+        }
+
+        function updateCategorySelect() {
+            const select = document.getElementById('book-category-select');
+            select.innerHTML = '';
+            categories.filter(c => c !== 'すべて').forEach(cat => {
+                select.innerHTML += `<option value="${cat}">${cat}</option>`;
+            });
+        }
+
+        function goToStep(step) {
+            document.querySelectorAll('.step-section').forEach(s => s.classList.remove('active'));
+            document.getElementById(`step-${step}`).classList.add('active');
+        }
+
+        // SupabaseのStorageにファイルをアップロードする関数
+        async function uploadFileToStorage(file, folder) {
+            const fileExt = file.name.split('.').pop();
+            const fileName = `${folder}_${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
+            const filePath = `${folder}/${fileName}`;
+
+            const { data, error } = await supabase.storage
+                .from('comic-assets')
+                .upload(filePath, file);
+
+            if (error) throw error;
+
+            // 公開URLを取得
+            const { data: publicUrlData } = supabase.storage
+                .from('comic-assets')
+                .getPublicUrl(filePath);
+
+            return publicUrlData.publicUrl;
+        }
+
+        // 妹側の完成・投稿処理
+        async function submitBook() {
+            const coverFile = document.getElementById('book-cover-input').files[0];
+            const pageFiles = document.getElementById('book-pages-input').files;
+            const title = document.getElementById('book-title-input').value;
+            const author = document.getElementById('book-author-input').value;
+            const category = document.getElementById('book-category-select').value;
+
+            if(!title || !author || !coverFile || pageFiles.length === 0) {
+                alert("全ての項目を入力してください。");
+                return;
+            }
+
+            const submitBtn = document.getElementById('submit-btn');
+            submitBtn.disabled = true;
+            submitBtn.innerText = "🚀 クラウドにアップロード中...";
+
+            try {
+                // 1. 表紙のアップロード
+                const coverUrl = await uploadFileToStorage(coverFile, 'covers');
+
+                // 2. 本文ページのアップロード
+                const pagesUrls = [];
+                for(let i=0; i<pageFiles.length; i++) {
+                    const url = await uploadFileToStorage(pageFiles[i], 'pages');
+                    pagesUrls.push(url);
+                }
+
+                // 3. データベースへ登録
+                const { error } = await supabase.from('books').insert([{
+                    title: title,
+                    author: author,
+                    name: "なつき",
+                    category: category,
+                    cover_url: coverUrl,
+                    pages_urls: pagesUrls
+                }]);
+
+                if (error) throw error;
+
+                // フォームリセット
+                document.getElementById('book-cover-input').value = '';
+                document.getElementById('book-pages-input').value = '';
+                document.getElementById('book-title-input').value = '';
+                document.getElementById('book-author-input').value = '';
+                goToStep(1);
+
+                showView('home');
+            } catch (err) {
+                alert("アップロードに失敗しました: " + err.message);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.innerText = "✨ 完成（見る人側に通知）";
+            }
+        }
+
+        function triggerNotification() {
+            const toast = document.getElementById('notification-toast');
+            toast.style.top = '20px';
+            setTimeout(() => { toast.style.top = '-100px'; }, 5000);
+        }
+
+        function getTimeLeftText(createdAtStr) {
+            const createdAt = new Date(createdAtStr).getTime();
+            const timeLeft = ONE_WEEK_MS - (Date.now() - createdAt);
+            if (timeLeft <= 0) return "期限切れ";
+            const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((timeLeft % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+            return `あと ${days}日${hours}時間`;
+        }
+
+        // 本棚の描画
+        function renderBookshelf() {
+            const timelineShelf = document.getElementById('bookshelf-timeline');
+            const savedShelf = document.getElementById('bookshelf-saved');
+            
+            timelineShelf.innerHTML = '';
+            savedShelf.innerHTML = '';
+
+            // 1. 今週の本棚（1週間以内のデータのみ表示）
+            const now = Date.now();
+            const activeTimelineBooks = dbBooks.filter(book => {
+                const createdAt = new Date(book.created_at).getTime();
+                const isWithinOneWeek = (now - createdAt) < ONE_WEEK_MS;
+                const matchesCategory = selectedCategory === 'すべて' || book.category === selectedCategory;
+                return isWithinOneWeek && matchesCategory;
+            });
+
+            if(activeTimelineBooks.length === 0) {
+                timelineShelf.innerHTML = `<p style="color:white; grid-column:1/-1; text-align:center;">今週の投稿はありません</p>`;
+            } else {
+                activeTimelineBooks.forEach(book => {
+                    const timeLeftStr = getTimeLeftText(book.created_at);
+                    timelineShelf.innerHTML += `
+                        <div class="book-card" onclick="openDetail('${book.id}', 'timeline')">
+                            <span class="time-badge">⏱ ${timeLeftStr}</span>
+                            <img class="book-cover" src="${book.cover_url}">
+                            <div class="book-info">
+                                <div class="book-title">${book.title}</div>
+                                <div class="book-author">${book.author}</div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+
+            // 2. ローカル保存した本棚の表示
+            const filteredSaved = selectedCategory === 'すべて' ? savedBooks : savedBooks.filter(b => b.category === selectedCategory);
+            if(filteredSaved.length === 0) {
+                savedShelf.innerHTML = `<p style="color:white; grid-column:1/-1; text-align:center;">保存済みの本はありません</p>`;
+            } else {
+                filteredSaved.forEach(book => {
+                    savedShelf.innerHTML += `
+                        <div class="book-card" onclick="openDetail('${book.id}', 'saved')">
+                            <span class="saved-badge">💾 保存済</span>
+                            <img class="book-cover" src="${book.cover_url}">
+                            <div class="book-info">
+                                <div class="book-title">${book.title}</div>
+                                <div class="book-author">${book.author}</div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+        }
+
+        // Kindle風詳細画面を開く
+        async function openDetail(bookId, type) {
+            showView('detail');
+            const container = document.getElementById('detail-container');
+            container.innerHTML = "<h3>読み込み中...</h3>";
+
+            if (type === 'timeline') {
+                currentBook = dbBooks.find(b => b.id === bookId);
+            } else {
+                currentBook = savedBooks.find(b => b.id === bookId);
+            }
+
+            // Supabaseからこの本のレビューをリアルタイム取得
+            const { data: reviews, error } = await supabase
+                .from('reviews')
+                .select('*')
+                .eq('book_id', currentBook.id)
+                .order('created_at', { ascending: false });
+
+            const isAlreadySaved = savedBooks.some(b => b.id === currentBook.id);
+            let reviewsHtml = '';
+            if (reviews && reviews.length > 0) {
+                reviews.forEach(r => { reviewsHtml += `<div class="review-item">${r.review_text}</div>`; });
+            } else {
+                reviewsHtml = '<p id="no-review">まだレビューはありません。</p>';
+            }
+
+            const timerHtml = (type === 'timeline') ? 
+                `<p class="timer-text" style="color:var(--accent-color);">⏱ この本は【${getTimeLeftText(currentBook.created_at)}】で新着一覧から消えます。</p>` : 
+                `<p class="timer-text" style="color:#2ecc71;">💾 この本はローカルに保存されているため、いつでも読めます。</p>`;
+
+            container.innerHTML = `
+                <div>
+                    <img class="detail-cover" src="${currentBook.cover_url}">
+                    <div class="action-buttons">
+                        <button class="read-btn" onclick="startReader()">📖 本を読む</button>
+                        <button class="save-btn" id="save-action-btn" ${isAlreadySaved ? 'disabled' : ''} onclick="saveToLocal()">
+                            ${isAlreadySaved ? '💾 ローカル保存済み' : '📥 ローカルに保存してずっと残す'}
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <h2>${currentBook.title}</h2>
+                    ${timerHtml}
+                    <div class="detail-meta">
+                        <p><strong>名前:</strong> ${currentBook.name}</p>
+                        <p><strong>作者:</strong> ${currentBook.author}</p>
+                        <p><strong>カテゴリ:</strong> <span style="background:#e0e0e0; padding:3px 8px; border-radius:12px; font-size:14px;">${currentBook.category}</span></p>
+                    </div>
+                    
+                    <div class="review-section">
+                        <h3>カスタマーレビュー</h3>
+                        <div class="review-form">
+                            <textarea id="review-input" placeholder="この本に感想・レビューを書く..."></textarea>
+                            <button class="btn-submit" onclick="submitReview()">レビューを投稿</button>
+                        </div>
+                        <div class="review-list" id="review-list">${reviewsHtml}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // ずっと見られるように手元のブラウザに保存する処理
+        function saveToLocal() {
+            if(!currentBook) return;
+            if(!savedBooks.some(b => b.id === currentBook.id)) {
+                savedBooks.push(currentBook);
+                localStorage.setItem('nk_saved', JSON.stringify(savedBooks));
+                
+                const btn = document.getElementById('save-action-btn');
+                btn.disabled = true;
+                btn.innerText = '💾 ローカル保存済み';
+                alert('ローカルに保存しました！新着から消えたあともずっと読めます。');
+            }
+        }
+
+        // レビューをSupabaseへ投稿
+        async function submitReview() {
+            const input = document.getElementById('review-input');
+            const reviewText = input.value.trim();
+            if(!reviewText || !currentBook) return;
+
+            const { error } = await supabase
+                .from('reviews')
+                .insert([{ book_id: currentBook.id, review_text: reviewText }]);
+
+            if (error) {
+                alert("レビューの送信に失敗しました");
+                return;
+            }
+
+            const list = document.getElementById('review-list');
+            const noRev = document.getElementById('no-review');
+            if(noRev) noRev.remove();
+
+            const newItem = document.createElement('div');
+            newItem.className = 'review-item';
+            newItem.innerText = reviewText;
+            list.insertBefore(newItem, list.firstChild);
+
+            input.value = '';
+        }
+
+        // ビュアー
+        function startReader() {
+            const loading = document.getElementById('loading-screen');
+            loading.style.display = 'flex';
+            setTimeout(() => {
+                loading.style.display = 'none';
+                openViewer();
+            }, 1200);
+        }
+
+        function openViewer() {
+            currentViewerPage = 0;
+            document.getElementById('viewer-title').innerText = currentBook.title;
+            document.getElementById('viewer-screen').style.display = 'flex';
+            updateViewerPage();
+        }
+
+        function updateViewerPage() {
+            const pages = currentBook.pages_urls || [];
+            document.getElementById('viewer-img').src = pages[currentViewerPage] || '';
+            document.getElementById('viewer-page-num').innerText = `${currentViewerPage + 1} / ${pages.length}`;
+        }
+
+        function prevPage() { if(currentViewerPage > 0) { currentViewerPage--; updateViewerPage(); } }
+        function nextPage() { if(currentViewerPage < (currentBook.pages_urls || []).length - 1) { currentViewerPage++; updateViewerPage(); } }
+        function closeViewer() { document.getElementById('viewer-screen').style.display = 'none'; }
+
+        // キーボード操作
+        document.addEventListener('keydown', (e) => {
+            if(document.getElementById('viewer-screen').style.display === 'flex') {
+                if(e.key === 'ArrowLeft') prevPage();
+                if(e.key === 'ArrowRight') nextPage();
+                if(e.key === 'Escape') closeViewer();
+            }
+        });
+
+        // アプリ起動
+        initApp();
+    </script>
+</body>
+</html>
